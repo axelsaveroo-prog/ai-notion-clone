@@ -97,8 +97,10 @@ export function MobileNotificationListener() {
           storedNotified ? JSON.parse(storedNotified) : []
         );
 
-        const tasks = await getTasksAction();
-        const events: any = await getCalendarEvents();
+        const [tasks, events] = await Promise.all([
+          getTasksAction(),
+          getCalendarEvents() as Promise<any>,
+        ]);
 
         // PENTING: Saat pertama kali dibuka / dimuat, indeks semua task & event yang ada tanpa getar & tanpa notif
         // Ini memastikan HP TIDAK AKAN PERNAH GETAR hanya karena aplikasi baru dibuka!
@@ -203,9 +205,12 @@ export function MobileNotificationListener() {
       }
     };
 
-    checkBriefAndScheduleTags();
+    const initialTimer = setTimeout(checkBriefAndScheduleTags, 2500);
     const interval = setInterval(checkBriefAndScheduleTags, 20000);
-    return () => clearInterval(interval);
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(interval);
+    };
   }, [user, isLoaded]);
 
   // Hanya tampilkan banner izin jika status masih 'default'

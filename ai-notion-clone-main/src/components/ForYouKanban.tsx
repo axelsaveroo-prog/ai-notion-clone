@@ -17,16 +17,19 @@ interface Task {
   dueDate?: string | null;
 }
 
-export function ForYouKanban() {
+export function ForYouKanban({ initialTasks }: { initialTasks?: Task[] }) {
   const { user } = useUser();
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [tasks, setTasks] = useState<Task[]>(initialTasks || []);
+  const [isLoading, setIsLoading] = useState(!initialTasks);
 
   const loadTasks = useCallback(async () => {
     try {
       const data = await getTasksAction();
       if (data && Array.isArray(data)) {
         setTasks(data);
+        try {
+          localStorage.setItem("SIKA_TASKS_CACHE_V1", JSON.stringify(data));
+        } catch {}
       }
     } catch (e) {
       console.error("Gagal memuat task:", e);
@@ -36,8 +39,25 @@ export function ForYouKanban() {
   }, []);
 
   useEffect(() => {
+    // Jika tidak ada initialTasks (navigasi client-side), pakai cache lokal untuk tampilan instan
+    if (!initialTasks) {
+      try {
+        const cached = localStorage.getItem("SIKA_TASKS_CACHE_V1");
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed)) {
+            setTasks(parsed);
+            setIsLoading(false);
+          }
+        }
+      } catch {}
+    } else {
+      try {
+        localStorage.setItem("SIKA_TASKS_CACHE_V1", JSON.stringify(initialTasks));
+      } catch {}
+    }
     loadTasks();
-  }, [loadTasks]);
+  }, [initialTasks, loadTasks]);
 
   const moveTask = async (id: string, newStatus: "todo" | "in_progress" | "done") => {
     // Optimistic UI update

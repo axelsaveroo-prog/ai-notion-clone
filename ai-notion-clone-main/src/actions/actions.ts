@@ -18,7 +18,6 @@ const clerkClient = createClerkClient({
 
 export async function syncUserAction() {
   try {
-    await ensureDatabaseTables();
     const { userId } = await auth();
     const user = await currentUser();
 
@@ -28,19 +27,25 @@ export async function syncUserAction() {
     const name = `${user.firstName || ""} ${user.lastName || ""}`.trim() || user.username || email;
     const imageUrl = user.imageUrl || "";
 
-    const dbUser = await prisma.user.upsert({
-      where: { id: userId },
-      update: { name, email, imageUrl, lastActiveAt: new Date() },
-      create: {
-        id: userId,
-        email,
-        name,
-        imageUrl,
-        lastActiveAt: new Date(),
-      },
-    });
+    const upsertUser = () =>
+      prisma.user.upsert({
+        where: { id: userId },
+        update: { name, email, imageUrl, lastActiveAt: new Date() },
+        create: {
+          id: userId,
+          email,
+          name,
+          imageUrl,
+          lastActiveAt: new Date(),
+        },
+      });
 
-    return dbUser;
+    try {
+      return await upsertUser();
+    } catch {
+      await ensureDatabaseTables(true);
+      return await upsertUser();
+    }
   } catch (error) {
     console.error("Gagal sync user:", error);
     return null;
@@ -1157,15 +1162,33 @@ export async function deleteCalendarEvent(id: string) {
 // ==========================================
 
 export async function getTasksAction() {
-  try {
-    await ensureDatabaseTables();
-    const tasks = await prisma.task.findMany({
+  const queryTasks = () =>
+    prisma.task.findMany({
       orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        title: true,
+        client: true,
+        type: true,
+        status: true,
+        assignee: true,
+        assignedBy: true,
+        dueDate: true,
+        createdAt: true,
+        updatedAt: true,
+      },
     });
-    return tasks;
-  } catch (error) {
-    console.error("Gagal mengambil tasks dari database:", error);
-    return [];
+
+  try {
+    return await queryTasks();
+  } catch {
+    try {
+      await ensureDatabaseTables(true);
+      return await queryTasks();
+    } catch (error) {
+      console.error("Gagal mengambil tasks dari database:", error);
+      return [];
+    }
   }
 }
 
@@ -1539,9 +1562,8 @@ export async function createStandaloneMomAction(data?: {
 }
 
 export async function getMomNotesAction(clientName?: string) {
-  try {
-    await ensureDatabaseTables();
-    const notes = await prisma.momNote.findMany({
+  const queryNotes = () =>
+    prisma.momNote.findMany({
       where: clientName
         ? {
             client: {
@@ -1551,11 +1573,28 @@ export async function getMomNotesAction(clientName?: string) {
           }
         : {},
       orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        eventId: true,
+        title: true,
+        client: true,
+        date: true,
+        time: true,
+        creatorName: true,
+        createdAt: true,
+      },
     });
-    return notes;
-  } catch (error) {
-    console.error("Gagal getMomNotesAction:", error);
-    return [];
+
+  try {
+    return await queryNotes();
+  } catch {
+    try {
+      await ensureDatabaseTables(true);
+      return await queryNotes();
+    } catch (error) {
+      console.error("Gagal getMomNotesAction:", error);
+      return [];
+    }
   }
 }
 

@@ -86,16 +86,21 @@ const TYPE_STYLES: Record<string, { bg: string; text: string; border: string }> 
   Others: { bg: "bg-[#202023]", text: "text-[#c2c2c9]", border: "border-[#34343a]" },
 };
 
-function TasksManagerContent() {
+interface TasksManagerProps {
+  initialTasks?: Task[];
+  initialClients?: DbClient[];
+}
+
+function TasksManagerContent({ initialTasks, initialClients }: TasksManagerProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user } = useUser();
 
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [dbClients, setDbClients] = useState<DbClient[]>([]);
+  const [tasks, setTasks] = useState<Task[]>(initialTasks || []);
+  const [dbClients, setDbClients] = useState<DbClient[]>(initialClients || []);
   const [calendarEvents, setCalendarEvents] = useState<CalendarEventItem[]>([]);
   const [availableUsers, setAvailableUsers] = useState<{ id: string; name: string }[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(!initialTasks);
   const [isCreating, setIsCreating] = useState(false);
 
   // Navigasi View: 'my_tasks' | 'all_tasks' | '<ClientName>'
@@ -140,32 +145,53 @@ function TasksManagerContent() {
     }
   }, [searchParams]);
 
-  // Load Data
+  // Load Data (secara paralel & non-blocking agar tasks dan clients langsung muncul)
   const loadData = useCallback(async () => {
     try {
-      const [tasksData, usersData, clientsData, eventsData, momsData] = await Promise.all([
-        getTasksAction(),
-        getUsersAction(),
-        getClientsAction(),
-        getCalendarEvents(),
-        getMomNotesAction(),
-      ]);
+      const tasksPromise = getTasksAction().then((tasksData) => {
+        if (tasksData && Array.isArray(tasksData)) {
+          setTasks(tasksData);
+          setIsLoading(false);
+          try {
+            localStorage.setItem("SIKA_TASKS_CACHE_V1", JSON.stringify(tasksData));
+          } catch {}
+        }
+      });
 
-      if (tasksData && Array.isArray(tasksData)) {
-        setTasks(tasksData);
-      }
-      if (usersData && Array.isArray(usersData)) {
-        setAvailableUsers(usersData);
-      }
-      if (clientsData && Array.isArray(clientsData)) {
-        setDbClients(clientsData);
-      }
-      if (eventsData && Array.isArray(eventsData)) {
-        setCalendarEvents(eventsData as any);
-      }
-      if (momsData && Array.isArray(momsData)) {
-        setStandaloneMoms(momsData as any);
-      }
+      const clientsPromise = getClientsAction().then((clientsData) => {
+        if (clientsData && Array.isArray(clientsData)) {
+          setDbClients(clientsData);
+          try {
+            localStorage.setItem("SIKA_CLIENTS_CACHE_V1", JSON.stringify(clientsData));
+          } catch {}
+        }
+      });
+
+      const usersPromise = getUsersAction().then((usersData) => {
+        if (usersData && Array.isArray(usersData)) {
+          setAvailableUsers(usersData);
+        }
+      });
+
+      const eventsPromise = getCalendarEvents().then((eventsData) => {
+        if (eventsData && Array.isArray(eventsData)) {
+          setCalendarEvents(eventsData as any);
+        }
+      });
+
+      const momsPromise = getMomNotesAction().then((momsData) => {
+        if (momsData && Array.isArray(momsData)) {
+          setStandaloneMoms(momsData as any);
+        }
+      });
+
+      await Promise.allSettled([
+        tasksPromise,
+        clientsPromise,
+        usersPromise,
+        eventsPromise,
+        momsPromise,
+      ]);
     } catch (e) {
       console.error("Gagal memuat task:", e);
     } finally {
@@ -174,8 +200,39 @@ function TasksManagerContent() {
   }, []);
 
   useEffect(() => {
+    if (!initialTasks) {
+      try {
+        const cachedTasks = localStorage.getItem("SIKA_TASKS_CACHE_V1");
+        if (cachedTasks) {
+          const parsed = JSON.parse(cachedTasks);
+          if (Array.isArray(parsed)) {
+            setTasks(parsed);
+            setIsLoading(false);
+          }
+        }
+      } catch {}
+    } else {
+      try {
+        localStorage.setItem("SIKA_TASKS_CACHE_V1", JSON.stringify(initialTasks));
+      } catch {}
+    }
+
+    if (!initialClients) {
+      try {
+        const cachedClients = localStorage.getItem("SIKA_CLIENTS_CACHE_V1");
+        if (cachedClients) {
+          const parsed = JSON.parse(cachedClients);
+          if (Array.isArray(parsed)) setDbClients(parsed);
+        }
+      } catch {}
+    } else {
+      try {
+        localStorage.setItem("SIKA_CLIENTS_CACHE_V1", JSON.stringify(initialClients));
+      } catch {}
+    }
+
     loadData();
-  }, [loadData]);
+  }, [initialTasks, initialClients, loadData]);
 
   // Cek apakah tugas ditujukan / men-tag user saat ini
   const isTaskForCurrentUser = useCallback((t: Task) => {
@@ -1353,10 +1410,10 @@ function TasksManagerContent() {
 }
 
 
-export function TasksManager() {
+export function TasksManager({ initialTasks, initialClients }: TasksManagerProps) {
   return (
     <Suspense fallback={<div className="p-8 text-center text-xs text-zinc-500">Loading Task Operations...</div>}>
-      <TasksManagerContent />
+      <TasksManagerContent initialTasks={initialTasks} initialClients={initialClients} />
     </Suspense>
   );
 }

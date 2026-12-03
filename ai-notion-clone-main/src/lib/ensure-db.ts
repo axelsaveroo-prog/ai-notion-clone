@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 
 let isDbInitialized = false;
+let initPromise: Promise<void> | null = null;
 
 const DDL_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS "ScheduleEvent" (
@@ -163,12 +164,27 @@ const DDL_STATEMENTS = [
 
 export async function ensureDatabaseTables(force = false) {
   if (isDbInitialized && !force) return;
-  for (const statement of DDL_STATEMENTS) {
+  if (initPromise && !force) return initPromise;
+
+  initPromise = (async () => {
     try {
-      await prisma.$executeRawUnsafe(statement);
-    } catch {
-      // Abaikan jika statement gagal (misal tabel/kolom/index sudah ada)
+      // Jalankan statement DDL secara paralel per batch agar cold-start jauh lebih cepat
+      const CHUNK_SIZE = 10;
+      for (let i = 0; i < DDL_STATEMENTS.length; i += CHUNK_SIZE) {
+        const chunk = DDL_STATEMENTS.slice(i, i + CHUNK_SIZE);
+        await Promise.all(
+          chunk.map((statement) =>
+            prisma.$executeRawUnsafe(statement).catch(() => {
+              // Abaikan jika statement gagal (misal tabel/kolom/index sudah ada)
+            })
+          )
+        );
+      }
+      isDbInitialized = true;
+    } finally {
+      initPromise = null;
     }
-  }
-  isDbInitialized = true;
+  })();
+
+  return initPromise;
 }
