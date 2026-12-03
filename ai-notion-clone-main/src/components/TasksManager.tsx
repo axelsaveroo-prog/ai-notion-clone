@@ -45,6 +45,7 @@ import {
   createStandaloneMomAction
 } from "@/actions/actions";
 import { getClientThemeByName, COLOR_OPTIONS_LIST } from "@/lib/client-colors";
+import { isTaskForCurrentUser as checkTaskForUser } from "@/lib/task-utils";
 import { toast } from "sonner";
 import { useUser } from "@clerk/nextjs";
 
@@ -178,29 +179,7 @@ function TasksManagerContent() {
 
   // Cek apakah tugas ditujukan / men-tag user saat ini
   const isTaskForCurrentUser = useCallback((t: Task) => {
-    if (!user) return true;
-    const userIdentifiers = [
-      user.fullName?.toLowerCase().trim(),
-      user.firstName?.toLowerCase().trim(),
-      user.username?.toLowerCase().trim(),
-      user.primaryEmailAddress?.emailAddress?.toLowerCase().trim(),
-      "you",
-      "team",
-      "all",
-    ].filter(Boolean) as string[];
-
-    if (t.assignedBy) {
-      const creator = t.assignedBy.toLowerCase().trim();
-      if (userIdentifiers.some((id) => id === creator || creator.includes(id))) return true;
-    }
-
-    if (t.assignee) {
-      const parts = t.assignee.split(",").map((p) => p.trim().toLowerCase());
-      if (parts.some((p) => userIdentifiers.some((id) => id === p || p === "you" || p === "all" || p === "team"))) {
-        return true;
-      }
-    }
-    return false;
+    return checkTaskForUser(t, user);
   }, [user]);
 
   // Daftar client dinamis (dari DB dan tasks)

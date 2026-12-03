@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useUser } from "@clerk/nextjs";
 import { getTasksAction, updateTaskStatusAction } from "@/actions/actions";
 import { ArrowRight, CheckCircle2, Clock, CheckSquare, Check } from "lucide-react";
+import { isTaskForCurrentUser } from "@/lib/task-utils";
 
 interface Task {
   id: string;
@@ -55,22 +56,7 @@ export function ForYouKanban() {
     { key: "done", label: "Done" },
   ];
 
-  // Filter tugas untuk user saat ini atau jika belum login/assignee general
-  const currentIdentifiers = [
-    user?.fullName?.toLowerCase(),
-    user?.firstName?.toLowerCase(),
-    user?.username?.toLowerCase(),
-    user?.primaryEmailAddress?.emailAddress?.toLowerCase(),
-    "you",
-    "all",
-    "team",
-  ].filter(Boolean) as string[];
-
-  const myTasks = tasks.filter((task) => {
-    if (!task.assignee) return true;
-    const a = task.assignee.toLowerCase().trim();
-    return currentIdentifiers.some((idStr) => a === idStr || a.includes(idStr) || idStr.includes(a));
-  });
+  const myTasks = tasks.filter((task) => isTaskForCurrentUser(task, user));
 
   return (
     <div className="w-full bg-[#121214] border border-[#222226] p-5 sm:p-6 rounded-2xl shadow-sm">
@@ -114,7 +100,7 @@ export function ForYouKanban() {
               }
               if (col.key === "done") {
                 if (s === "brief ready" || s === "brief_ready") return false;
-                return s === "done" || s === "completed" || s === "published";
+                return s === "done" || s === "completed" || s === "published" || s === "ready to publish";
               }
               return false;
             });
